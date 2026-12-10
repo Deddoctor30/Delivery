@@ -20,6 +20,7 @@
 | ORM | **Prisma** |
 | БД | **PostgreSQL 16** + расширение `pg_trgm` (нечёткий поиск) |
 | Хранилище сессий | **Redis 7** (denylist access-токенов, хеши refresh, ротация, reuse-detection) |
+| Message broker | **RabbitMQ** (AMQP, `@golevelup/nestjs-rabbitmq`) — outbox → mock-банк → результат |
 | Валидация | `class-validator` + `class-transformer` |
 | Авторизация | JWT access (signed) + opaque refresh, `@nestjs/passport`, `passport-jwt`, `bcrypt` для паролей, Redis для отзыва и ротации |
 | Планировщик | `@nestjs/schedule` (cron-симулятор статусов) |
@@ -180,10 +181,23 @@ module/
 - `POST /delivery/estimate` — на вход `{ lat, lng }`, на выход `{ estimatedDays, deliveryAmount, distanceKm }`. Расчёт — Haversine от Москвы (55.7558, 37.6173), интерполяция МСК ≤ 2 дня → Владивосток ≤ 14 дней.
 
 ### orders
-- `POST /orders` — создание заказа из корзины (имитация оплаты, см. user-flow §3). Создаёт `Order`, `OrderItem` (со снимком цены), пишет первую запись в `OrderStatusHistory`, очищает корзину.
+- `POST /orders` — создание заказа из корзины. **Списывает сумму с виртуального баланса**
+  (см. [`wallet.md`](./wallet.md)); при нехватке средств → `402 INSUFFICIENT_FUNDS`.
+  Создаёт `Order`, `OrderItem` (со снимком цены), пишет первую запись в `OrderStatusHistory`,
+  очищает корзину.
 - `GET /orders/:id` — детали + история статусов.
 - `GET /orders` — список заказов пользователя (то же что `/users/me/orders`, но удобнее семантически).
-- `POST /orders/:id/cancel` — отмена. Разрешена только из `created` и `processing`. Ставит `cancelled`, `refunded: true`, пишет в историю с `source: client`.
+- `POST /orders/:id/cancel` — отмена. Разрешена только из `created` и `processing`.
+  Ставит `cancelled`, `refunded: true`, **возвращает сумму на баланс**, пишет в историю с `source: client`.
+
+### wallet
+- `POST /wallet/deposit` — заявка на пополнение баланса (карта, mock-провайдер).
+  Возвращает `202 Accepted`; результат приходит асинхронно (RabbitMQ).
+- `GET /wallet` — текущий баланс.
+- `GET /wallet/topups` — история пополнений.
+- `GET /wallet/topups/:id` — статус заявки (polling клиентом).
+
+Детали потока (outbox → RabbitMQ → mock-банк → ledger) — [`wallet.md`](./wallet.md).
 
 ### admin (guard: `@Roles('admin')`)
 - `GET /admin/users` — список всех пользователей с пагинацией и поиском.
@@ -348,12 +362,15 @@ Refresh — opaque-токен, не JWT, поэтому отдельный `JWT_
 
 ## 10. Что НЕ делаем в MVP
 
-- Очереди (Bull/BullMQ) — cron достаточно. Redis в проекте есть, но **только** под auth-сессии (denylist/refresh), не под очереди.
+- ~~Очереди (Bull/BullMQ)~~ — **не используем**: для асинхронного платёжного цикла
+  (outbox → RabbitMQ → mock-провайдер) введён **RabbitMQ** (`@golevelup/nestjs-rabbitmq`),
+  см. [`wallet.md`](./wallet.md). Bull/BullMQ по-прежнему не в MVP. Redis остаётся
+  только под auth-сессии (denylist/refresh), не под очереди.
 - Полнотекстовый поиск через `tsvector` — `pg_trgm` хватит.
-- Микросервисы — монолит.
-- WebSocket / SSE для статусов заказа — клиент опрашивает GET.
+- Микросервисы — монолит (mock-банк — consumer в том же приложении).
+- WebSocket / SSE для статусов заказа и пополнения — клиент опрашивает GET.
 - Файловые загрузки (multipart) — не нужны (см. бизнес-требования).
-- Реальные платежи — имитация.
+- Реальные платежи — имитация (mock-банковский провайдер, карта не хранится).
 
 ---
 

@@ -1,6 +1,6 @@
 # Планы (01-requirements)
 
-- Backend: [PLAN.md](../01-requirements/backend/PLAN.md) · [auth.md](../01-requirements/backend/auth.md)
+- Backend: [PLAN.md](../01-requirements/backend/PLAN.md) · [auth.md](../01-requirements/backend/auth.md) · [wallet.md](../01-requirements/backend/wallet.md)
 - Frontend (web): [PLAN.md](../01-requirements/frontend/PLAN.md)
 - Mobile: [PLAN.md](../01-requirements/mobile/PLAN.md)
 - Диаграммы: [architecture](../01-requirements/diagrams/architecture.md) ·
